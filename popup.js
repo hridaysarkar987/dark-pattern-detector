@@ -1,6 +1,3 @@
-// popup.js - UI logic for the extension popup
-
-// ─── DOM refs ────────────────────────────────────────────────────────────────
 const apiKeyInput = document.getElementById("apiKey");
 const saveKeyBtn = document.getElementById("saveKey");
 const scanBtn = document.getElementById("scanBtn");
@@ -19,7 +16,6 @@ const resultsSection = document.getElementById("resultsSection");
 const resultsList = document.getElementById("resultsList");
 const cleanMsg = document.getElementById("cleanMsg");
 
-// ─── Load saved API key ───────────────────────────────────────────────────────
 chrome.storage.local.get(["apiKey"], ({ apiKey }) => {
   if (apiKey) {
     apiKeyInput.value = apiKey;
@@ -28,13 +24,14 @@ chrome.storage.local.get(["apiKey"], ({ apiKey }) => {
   }
 });
 
-// ─── Save API key ─────────────────────────────────────────────────────────────
 saveKeyBtn.addEventListener("click", () => {
   const key = apiKeyInput.value.trim();
   if (!key) return;
+
   chrome.storage.local.set({ apiKey: key }, () => {
     saveKeyBtn.textContent = "Saved ✓";
     saveKeyBtn.classList.add("saved");
+
     setTimeout(() => {
       saveKeyBtn.textContent = "Save";
       saveKeyBtn.classList.remove("saved");
@@ -42,7 +39,6 @@ saveKeyBtn.addEventListener("click", () => {
   });
 });
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 function setStatus(msg, type = "") {
   statusEl.className = "status visible " + type;
   statusText.textContent = msg;
@@ -55,6 +51,7 @@ function hideStatus() {
 
 function setScanningState(active) {
   scanBtn.disabled = active;
+
   if (active) {
     scanBtn.classList.add("scanning");
     scanIcon.textContent = "⏳";
@@ -67,14 +64,40 @@ function setScanningState(active) {
 }
 
 function getScoreInfo(count, highCount) {
-  if (count === 0) return { cls: "clean", title: "Page is Clean", desc: "No manipulation detected" };
-  if (highCount >= 3) return { cls: "danger", title: "Highly Manipulative", desc: `${highCount} high-severity pattern${highCount > 1 ? "s" : ""} found` };
-  if (count >= 3 || highCount >= 1) return { cls: "warn", title: "Suspicious Page", desc: `${count} dark pattern${count > 1 ? "s" : ""} detected` };
-  return { cls: "warn", title: "Minor Issues Found", desc: `${count} low-risk pattern${count > 1 ? "s" : ""} detected` };
+  if (count === 0) {
+    return {
+      cls: "clean",
+      title: "Page is Clean",
+      desc: "No manipulation detected"
+    };
+  }
+
+  if (highCount >= 3) {
+    return {
+      cls: "danger",
+      title: "Highly Manipulative",
+      desc: `${highCount} high-severity pattern${highCount > 1 ? "s" : ""} found`
+    };
+  }
+
+  if (count >= 3 || highCount >= 1) {
+    return {
+      cls: "warn",
+      title: "Suspicious Page",
+      desc: `${count} dark pattern${count > 1 ? "s" : ""} detected`
+    };
+  }
+
+  return {
+    cls: "warn",
+    title: "Minor Issues Found",
+    desc: `${count} low-risk pattern${count > 1 ? "s" : ""} detected`
+  };
 }
 
 function renderResults(darkPatterns) {
   resultsList.innerHTML = "";
+
   resultsList.innerHTML = darkPatterns.map(p => `
     <div class="result-item ${p.severity}">
       <div class="result-top">
@@ -89,29 +112,35 @@ function renderResults(darkPatterns) {
 
 function escapeHtml(str) {
   if (!str) return "";
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 function truncate(str, n) {
   if (!str) return "";
+
   return str.length > n ? str.slice(0, n) + "…" : str;
 }
 
-// ─── Clear highlights ─────────────────────────────────────────────────────────
 clearBtn.addEventListener("click", () => {
   chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
     chrome.tabs.sendMessage(tab.id, { action: "CLEAR" });
+
     clearBtn.style.display = "none";
     scoreSection.className = "score-section";
     resultsSection.className = "results-section";
     cleanMsg.className = "clean-msg";
+
     hideStatus();
   });
 });
 
-// ─── Main scan flow ───────────────────────────────────────────────────────────
 scanBtn.addEventListener("click", async () => {
   const apiKey = apiKeyInput.value.trim();
+
   if (!apiKey) {
     setStatus("Please enter your Anthropic API key first", "error");
     return;
@@ -119,26 +148,30 @@ scanBtn.addEventListener("click", async () => {
 
   setScanningState(true);
   setStatus("Scraping page elements...", "loading");
+
   scoreSection.className = "score-section";
   resultsSection.className = "results-section";
   cleanMsg.className = "clean-msg";
   clearBtn.style.display = "none";
 
   try {
-    // Step 1: Get active tab
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true
+    });
 
-    // Step 2: Ensure content script is injected (fallback)
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       files: ["src/content.js"]
-    }).catch(() => {}); // already injected is fine
+    }).catch(() => {});
 
-    // Step 3: Scrape DOM
     const scrapeResult = await new Promise((resolve, reject) => {
       chrome.tabs.sendMessage(tab.id, { action: "SCRAPE" }, (res) => {
-        if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-        else resolve(res);
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else {
+          resolve(res);
+        }
       });
     });
 
@@ -148,15 +181,25 @@ scanBtn.addEventListener("click", async () => {
       return;
     }
 
-    setStatus(`Found ${scrapeResult.elements.length} elements — analyzing with AI...`, "loading");
+    setStatus(
+      `Found ${scrapeResult.elements.length} elements — analyzing with AI...`,
+      "loading"
+    );
 
-    // Step 4: Send to background for AI analysis
     const analyzeResult = await new Promise((resolve, reject) => {
       chrome.runtime.sendMessage(
-        { action: "ANALYZE", elements: scrapeResult.elements, tabId: tab.id, apiKey },
+        {
+          action: "ANALYZE",
+          elements: scrapeResult.elements,
+          tabId: tab.id,
+          apiKey
+        },
         (res) => {
-          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
-          else resolve(res);
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+          } else {
+            resolve(res);
+          }
         }
       );
     });
@@ -165,20 +208,18 @@ scanBtn.addEventListener("click", async () => {
       throw new Error(analyzeResult.error || "Unknown API error");
     }
 
-    // Step 5: Filter dark patterns
     const allResults = analyzeResult.results;
     const darkPatterns = allResults.filter(r => r.isDarkPattern);
 
-    // Attach selector info from original elements
     darkPatterns.forEach(p => {
       const original = scrapeResult.elements[p.index];
+
       if (original) {
         p.selector = original.selector;
         p.text = original.text;
       }
     });
 
-    // Step 6: Highlight on page
     if (darkPatterns.length > 0) {
       await new Promise((resolve) => {
         chrome.tabs.sendMessage(tab.id, {
@@ -192,13 +233,15 @@ scanBtn.addEventListener("click", async () => {
       });
     }
 
-    // Step 7: Update UI
     hideStatus();
     setScanningState(false);
     clearBtn.style.display = "block";
 
     const highCount = darkPatterns.filter(p => p.severity === "high").length;
-    const { cls, title, desc } = getScoreInfo(darkPatterns.length, highCount);
+    const { cls, title, desc } = getScoreInfo(
+      darkPatterns.length,
+      highCount
+    );
 
     scoreNum.textContent = darkPatterns.length;
     scoreCircle.className = `score-circle ${cls}`;
