@@ -1,30 +1,28 @@
-// background.js - Service worker: calls Gemini API (FREE)
-
 const GEMINI_MODEL = "gemini-2.5-flash";
 const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
-// ─── Extract JSON array from messy AI response ───────────────────────────────
-
 function extractJSON(text) {
-  // Try parsing directly first
-  try { return JSON.parse(text.trim()); } catch (_) {}
+  try {
+    return JSON.parse(text.trim());
+  } catch (_) {}
 
-  // Strip markdown code fences
   const stripped = text.replace(/```json/gi, "").replace(/```/g, "").trim();
-  try { return JSON.parse(stripped); } catch (_) {}
 
-  // Find first [ ... ] block
+  try {
+    return JSON.parse(stripped);
+  } catch (_) {}
+
   const start = stripped.indexOf("[");
   const end = stripped.lastIndexOf("]");
+
   if (start !== -1 && end !== -1) {
-    try { return JSON.parse(stripped.slice(start, end + 1)); } catch (_) {}
+    try {
+      return JSON.parse(stripped.slice(start, end + 1));
+    } catch (_) {}
   }
 
-  // Nothing worked — return empty
   return [];
 }
-
-// ─── Dark Pattern Classification ────────────────────────────────────────────
 
 async function classifyDarkPatterns(elements, apiKey) {
   const elementList = elements
@@ -69,17 +67,18 @@ Rules:
 
   const data = await response.json();
   const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+
   return extractJSON(rawText);
 }
-
-// ─── Message Handler ─────────────────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === "ANALYZE") {
     const { elements, apiKey } = msg;
+
     classifyDarkPatterns(elements, apiKey)
       .then(results => sendResponse({ ok: true, results }))
       .catch(err => sendResponse({ ok: false, error: err.message }));
-    return true; // keep channel open for async
+
+    return true;
   }
 });
